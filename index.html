@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Find My Pin</title>
+  <style>
+    body { font-family: sans-serif; margin: 1rem; max-width: 32rem; }
+    button { margin-right: 0.5rem; margin-bottom: 0.5rem; }
+    #status { margin-top: 0.5rem; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Find My Pin</h1>
+  <button id="save-pin" type="button">Save Current Location</button>
+  <button id="open-directions" type="button">Open Walking Directions</button>
+  <p id="saved-pin">No saved location yet.</p>
+  <p id="status"></p>
+
+  <script>
+    const PIN_KEY = "find-my-pin.saved-location";
+    const saveButton = document.getElementById("save-pin");
+    const directionsButton = document.getElementById("open-directions");
+    const savedPinText = document.getElementById("saved-pin");
+    const statusText = document.getElementById("status");
+
+    function setStatus(message) {
+      statusText.textContent = message;
+    }
+
+    function readSavedPin() {
+      try {
+        const raw = localStorage.getItem(PIN_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function renderSavedPin() {
+      const saved = readSavedPin();
+      if (!saved) {
+        savedPinText.textContent = "No saved location yet.";
+        return;
+      }
+      savedPinText.textContent = `Saved location: ${saved.lat.toFixed(6)}, ${saved.lng.toFixed(6)}`;
+    }
+
+    function getCurrentPosition() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+          reject(new Error("Geolocation is not supported by this browser."));
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          ({ coords }) => resolve({ lat: coords.latitude, lng: coords.longitude }),
+          (error) => reject(new Error(error.message || "Unable to read current location.")),
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        );
+      });
+    }
+
+    function openAppleWithFallback(current, saved) {
+      const source = `${current.lat},${current.lng}`;
+      const destination = `${saved.lat},${saved.lng}`;
+      const appleUrl = `maps://?saddr=${encodeURIComponent(source)}&daddr=${encodeURIComponent(destination)}&dirflg=w`;
+      const googleUrl = `https://www.google.com/maps/dir/?api=1&travelmode=walking&origin=${encodeURIComponent(source)}&destination=${encodeURIComponent(destination)}`;
+
+      let hidden = false;
+      const markHidden = () => { hidden = true; cleanup(); };
+      const cleanup = () => {
+        window.removeEventListener("pagehide", markHidden);
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      };
+      const handleVisibilityChange = () => {
+        if (document.visibilityState === "hidden") {
+          markHidden();
+        }
+      };
+
+      window.addEventListener("pagehide", markHidden, { once: true });
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+      window.location.assign(appleUrl);
+
+      window.setTimeout(() => {
+        if (!hidden) {
+          cleanup();
+          window.location.assign(googleUrl);
+        }
+      }, 1200);
+    }
+
+    saveButton.addEventListener("click", async () => {
+      setStatus("Saving current location...");
+      try {
+        const current = await getCurrentPosition();
+        localStorage.setItem(PIN_KEY, JSON.stringify(current));
+        renderSavedPin();
+        setStatus("Location saved.");
+      } catch (error) {
+        setStatus(error.message);
+      }
+    });
+
+    directionsButton.addEventListener("click", async () => {
+      const saved = readSavedPin();
+      if (!saved) {
+        setStatus("Save a location first.");
+        return;
+      }
+      setStatus("Opening directions...");
+      try {
+        const current = await getCurrentPosition();
+        openAppleWithFallback(current, saved);
+      } catch (error) {
+        setStatus(error.message);
+      }
+    });
+
+    renderSavedPin();
+  </script>
+</body>
+</html>
