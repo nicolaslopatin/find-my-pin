@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Find My Pin</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 1rem;
+      box-sizing: border-box;
+    }
+
+    main {
+      max-width: 32rem;
+      width: 100%;
+    }
+
+    .settings,
+    .controls {
+      display: flex;
+      justify-content: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .settings {
+      align-items: center;
+      margin: 1rem 0;
+    }
+
+    select {
+      font: inherit;
+    }
+
+    #status {
+		margin-top: 0.5rem;
+		white-space: pre-wrap;
+	}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Find My Pin</h1>
+    <div class="settings">
+      <label for="maps-provider">Maps app:</label>
+      <select id="maps-provider">
+        <option value="apple">Apple Maps</option>
+        <option value="google">Google Maps</option>
+      </select>
+    </div>
+    <div class="controls">
+      <button id="save-pin" type="button">Save Current Location</button>
+      <button id="open-directions" type="button">Open Walking Directions</button>
+    </div>
+    <p id="saved-pin">No saved location yet.</p>
+    <p id="status"></p>
+  </main>
+
+  <script>
+    const PIN_KEY = "find-my-pin.saved-location";
+    const MAPS_PROVIDER_KEY = "find-my-pin.maps-provider";
+    const saveButton = document.getElementById("save-pin");
+    const directionsButton = document.getElementById("open-directions");
+    const mapsProviderSelect = document.getElementById("maps-provider");
+    const savedPinText = document.getElementById("saved-pin");
+    const statusText = document.getElementById("status");
+
+    function setStatus(message) {
+      statusText.textContent = message;
+    }
+
+    function readSavedPin() {
+      try {
+        const raw = localStorage.getItem(PIN_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function readMapsProvider() {
+      try {
+        const raw = localStorage.getItem(MAPS_PROVIDER_KEY);
+        return raw === "google" ? "google" : "apple";
+      } catch {
+        return "google";
+      }
+    }
+
+    function saveMapsProvider(provider) {
+      localStorage.setItem(MAPS_PROVIDER_KEY, provider);
+    }
+
+    function renderSavedPin() {
+      const saved = readSavedPin();
+      if (!saved) {
+        savedPinText.textContent = "No saved location yet.";
+        return;
+      }
+      savedPinText.textContent = `Saved location: ${saved.lat.toFixed(6)}, ${saved.lng.toFixed(6)}`;
+    }
+
+    function getCurrentPosition() {
+      return new Promise((resolve, reject) => {
+        if (!navigator.geolocation) {
+          reject(new Error("Geolocation is not supported by this browser."));
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          ({ coords }) => resolve({ lat: coords.latitude, lng: coords.longitude }),
+          (error) => reject(new Error(error.message || "Unable to read current location.")),
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        );
+      });
+    }
+
+    function openMapsInNewTab(url) {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+
+    function openSelectedMaps(saved, provider) {
+      const destination = `${saved.lat},${saved.lng}`;
+      const appleUrl = `http://maps.apple.com/?daddr=${encodeURIComponent(destination)}&dirflg=w`;
+      const googleUrl = `https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${encodeURIComponent(destination)}`;
+      openMapsInNewTab(provider === "google" ? googleUrl : appleUrl);
+    }
+
+    mapsProviderSelect.value = readMapsProvider();
+    mapsProviderSelect.addEventListener("change", () => {
+      saveMapsProvider(mapsProviderSelect.value);
+      setStatus(`Maps preference saved: ${mapsProviderSelect.value === "google" ? "Google Maps" : "Apple Maps"}.`);
+    });
+
+    saveButton.addEventListener("click", async () => {
+      setStatus("Saving current location...");
+      try {
+        const current = await getCurrentPosition();
+        localStorage.setItem(PIN_KEY, JSON.stringify(current));
+        renderSavedPin();
+        setStatus("Location saved.");
+      } catch (error) {
+        setStatus(error.message);
+      }
+    });
+
+    directionsButton.addEventListener("click", async () => {
+      const saved = readSavedPin();
+      if (!saved) {
+        setStatus("Save a location first.");
+        return;
+      }
+      setStatus("Opening directions...");
+      openSelectedMaps(saved, mapsProviderSelect.value);
+    });
+
+    renderSavedPin();
+  </script>
+</body>
+</html>
